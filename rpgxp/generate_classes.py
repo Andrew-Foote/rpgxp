@@ -1,95 +1,90 @@
 from abc import ABC
 from dataclasses import dataclass, field
-from typing import Iterable, Iterator, Self, Sequence
+from typing import assert_never, Iterable, Iterator, Self, Sequence
 from rpgxp import settings
-from rpgxp.schema import Schema, rpgxp_schema
+from rpgxp.schema import Schema as s, rpgxp_schema
 
-def obj_subschemas(s: Schema.DataSchema | Schema.FileSchema) -> Iterator[Schema.ObjSchema]:
-	match s:
+def obj_subschemas(schema: s.Schema) -> Iterator[s.ObjSchema]:
+	match schema:
 		case (
-			Schema.BoolSchema() | Schema.IntBoolSchema() | Schema.IntSchema()
-			| Schema.FloatSchema() | Schema.StrSchema() | Schema.ZlibSchema()
-			| Schema.NDArraySchema() | Schema.EnumSchema()
-			| Schema.MaterialRefSchema() | Schema.FKSchema()
+			s.BoolSchema() | s.IntBoolSchema() | s.IntSchema()
+			| s.FloatSchema() | s.StrSchema() | s.ZlibSchema()
+			| s.NDArraySchema() | s.EnumSchema() | s.MaterialRefSchema() 
+			| s.FKSchema()
 		):
 			pass
-		case Schema.RPGVariantObjSchema():
-			yield s
+		case s.ObjSchema():
+			yield schema
 
-			for vfield in s.fields:
-				yield from obj_subschemas(vfield.schema)
-
-			for variant in s.variants:
-				yield from variant_subschemas(variant)
-		case Schema.ObjSchema():
-			yield s
-
-			for field in s.fields:
+			for field in schema.fields:
 				yield from obj_subschemas(field.schema)
-		case Schema.ListSchema(_, item_schema) | Schema.SetSchema(_, item_schema):
+
+			if isinstance(schema, s.RPGVariantObjSchema):
+				for variant in schema.variants:
+					yield from variant_obj_subschemas(variant)
+		case s.ListSchema(_, item_schema) | s.SetSchema(_, item_schema):
 			yield from obj_subschemas(item_schema)
-		case Schema.DictSchema():
-			yield from obj_subschemas(s.key_schema)
-			yield from obj_subschemas(s.value_schema)
-		case Schema.SingleFileSchema(_, content_schema):
+		case s.DictSchema():
+			yield from obj_subschemas(schema.key_schema)
+			yield from obj_subschemas(schema.value_schema)
+		case s.SingleFileSchema(_, content_schema):
 			yield from obj_subschemas(content_schema)
-		case Schema.MultipleFilesSchema(_, _, _, content_schema):
+		case s.MultipleFilesSchema(_, _, _, content_schema):
 			yield from obj_subschemas(content_schema)
 		case _:
-			assert False, type(s)
+			assert_never(schema)
 
-def variant_subschemas(variant: Schema.Variant) -> Iterator[Schema.ObjSchema]:
+def variant_obj_subschemas(variant: s.Variant) -> Iterator[s.ObjSchema]:
 	match variant:
-		case Schema.SimpleVariant():
+		case s.SimpleVariant():
 			for field in variant.fields:
 				yield from obj_subschemas(field.schema)
-		case Schema.ComplexVariant():
+		case s.ComplexVariant():
 			for subvariant in variant.variants:
-				yield from variant_subschemas(subvariant)
+				yield from variant_obj_subschemas(subvariant)
+		case _:
+			assert_never(variant)
 
-def schema_to_type(s: Schema.DataSchema) -> str:
-	match s:
-		case Schema.BoolSchema() | Schema.IntBoolSchema():
+def schema_to_type(schema: s.DataSchema) -> str:
+	match schema:
+		case s.BoolSchema() | s.IntBoolSchema():
 			return 'bool'
-		case Schema.IntSchema():
+		case s.IntSchema():
 			return 'int'
-		case Schema.FloatSchema():
+		case s.FloatSchema():
 			return 'float'
-		case (
-			Schema.StrSchema() | Schema.ZlibSchema()
-			| Schema.MaterialRefSchema()
-		):
+		case s.StrSchema() | s.ZlibSchema() | s.MaterialRefSchema():
 			return 'str'
-		case Schema.NDArraySchema():
+		case s.NDArraySchema():
 			return 'np.ndarray'
-		case Schema.EnumSchema(enum_class):
+		case s.EnumSchema(enum_class):
 			return enum_class.__name__
-		case Schema.FKSchema(foreign_schema_thunk, nullable):
+		case s.FKSchema(foreign_schema_thunk, nullable):
 			result = schema_to_type(foreign_schema_thunk().pk_schema())
 
 			if nullable:
 				result = f'Optional[{result}]'
 
 			return result
-		case Schema.ObjSchema():
-			return s.class_name
-		case Schema.ListSchema(_, item_schema):
+		case s.ObjSchema():
+			return schema.class_name
+		case s.ListSchema(_, item_schema):
 			return f'list[{schema_to_type(item_schema)}]'
-		case Schema.SetSchema(_, item_schema):
+		case s.SetSchema(_, item_schema):
 			return f'set[{schema_to_type(item_schema)}]'
-		case Schema.DictSchema():
-			key_type = schema_to_type(s.key_schema)
-			value_type = schema_to_type(s.value_schema)
+		case s.DictSchema():
+			key_type = schema_to_type(schema.key_schema)
+			value_type = schema_to_type(schema.value_schema)
 			return f'dict[{key_type}, {value_type}]'
-		case Schema.SingleFileSchema(_, content_schema):
+		case s.SingleFileSchema(_, content_schema):
 			return schema_to_type(content_schema)
-		case Schema.MultipleFilesSchema(_, _, keys, content_schema):
+		case s.MultipleFilesSchema(_, _, keys, content_schema):
 			key_type_args = ', '.join('str' for _ in keys)
 			key_type = f'tuple[{key_type_args}]'
 			value_type = schema_to_type(content_schema)
 			return f'dict[{key_type}, {value_type}]'
 		case _:
-			assert False
+			assert_never(schema)
 
 @dataclass
 class ClassMember(ABC):
@@ -128,10 +123,10 @@ class ClassDecl:
 		])
 
 	@classmethod
-	def from_schema(cls, obj_schema: Schema.ObjSchema) -> Iterator[ClassDecl]:
-		if isinstance(obj_schema, Schema.RPGVariantObjSchema):
+	def from_schema(cls, obj_schema: s.ObjSchema) -> Iterator[ClassDecl]:
+		if isinstance(obj_schema, s.RPGVariantObjSchema):
 			fields = [
-				Schema.Field(field.name, field.schema)
+				s.Field(field.name, field.schema)
 				for field in obj_schema.fields
 			]
 
@@ -150,9 +145,9 @@ class ClassDecl:
 
 def class_decls_from_variant_schema(
 	class_name: str,
-	fields: list[Schema.Field],
+	fields: list[s.Field],
 	discriminant_name: str,
-	variants: Iterable[Schema.Variant],
+	variants: Iterable[s.Variant],
 	var_assignments: list[ClassMember] | None=None,
 	parent_name: str | None=None
 ) -> Iterator[ClassDecl]:
@@ -195,7 +190,7 @@ def class_decls_from_variant_schema(
 		]
 
 		match variant:
-			case Schema.SimpleVariant(_, _, fields):
+			case s.SimpleVariant(_, _, fields):
 				class_members = [*new_var_assignments]
 
 				for field in fields:
@@ -203,7 +198,7 @@ def class_decls_from_variant_schema(
 					class_members.append(AttrDecl(field.name, type_))
 
 				yield ClassDecl(subclass_name, class_members, [class_name])
-			case Schema.ComplexVariant(
+			case s.ComplexVariant(
 				_, _, subfields, subdiscriminant_name, subvariants
 			):
 				yield from class_decls_from_variant_schema(
@@ -211,7 +206,7 @@ def class_decls_from_variant_schema(
 					subvariants, new_var_assignments, class_name
 				)
 			case _:
-				assert False
+				assert_never(variant)
 
 @dataclass
 class Module:

@@ -355,7 +355,7 @@ class DBSchema:
                         self.process_variant(
                             table_schema, table_schema, variant, field_schema.discriminant
                         )
-            case Schema.TableSchema():
+            case Schema.TableSchemaBase():
                 self.process_table_schema(field_schema, table_schema)
             case _:
                 assert False

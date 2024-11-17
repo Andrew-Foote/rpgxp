@@ -11,16 +11,12 @@ class SchemaError(Exception):
     """An error indicating that the schema built in this file is invalid."""
 
 @dataclass(frozen=True)
-class DataSchema(ABC):
-    """A schema for a part of the RPG Maker XP data structure."""
-
-@dataclass(frozen=True)
-class RowSchema(DataSchema, ABC):
+class RowSchemaBase(ABC):
     """A schema for an object which corresponds to an individual database row
     (as opposed to a whole table)."""
 
 @dataclass(frozen=True)
-class TableSchema(DataSchema, ABC):
+class TableSchemaBase(ABC):
     """A schema for an object which corresponds to a whole database table (as
     opposed to an individual row)."""
 
@@ -30,17 +26,17 @@ class TableSchema(DataSchema, ABC):
         """The name of the database table corresponding to the object."""
 
 @dataclass(frozen=True)
-class BoolSchema(RowSchema):
+class BoolSchema(RowSchemaBase):
     """A schema for a Boolean value (true or false)."""
 
 @dataclass(frozen=True)
-class IntBoolSchema(RowSchema):
+class IntBoolSchema(RowSchemaBase):
     """A schema for a Boolean value (true or false) which is represented in the
     RPG Maker XP data structure by an integer, either 0 (for false) or 1 (for
     true)."""
 
 @dataclass(frozen=True)
-class IntSchema(RowSchema):
+class IntSchema(RowSchemaBase):
     """A schema for an integer value.
 
     Attributes:
@@ -67,7 +63,7 @@ class IntSchema(RowSchema):
         return True
 
 @dataclass(frozen=True)
-class FloatSchema(RowSchema):
+class FloatSchema(RowSchemaBase):
     """A schema for a floating-point value.
 
     Attributes:
@@ -94,11 +90,11 @@ class FloatSchema(RowSchema):
         return True
 
 @dataclass(frozen=True)
-class StrSchema(RowSchema):
+class StrSchema(RowSchemaBase):
     """A schema for a string value."""
 
 @dataclass(frozen=True)
-class ZlibSchema(RowSchema):
+class ZlibSchema(RowSchemaBase):
     """Schema for a value consisting of bytes obtained by compressing a
     string using zlib.
 
@@ -109,7 +105,7 @@ class ZlibSchema(RowSchema):
     encoding: str
 
 @dataclass(frozen=True)
-class NDArraySchema(RowSchema):
+class NDArraySchema(RowSchemaBase):
     """Schema for a value which is a multi-dimensional array.
 
     Attributes:
@@ -120,18 +116,18 @@ class NDArraySchema(RowSchema):
     dims: Literal[1] | Literal[2] | Literal[3]
 
 @dataclass(frozen=True)
-class EnumSchema(RowSchema):
+class EnumSchema(RowSchemaBase):
     enum_class: type[Enum]
 
 @dataclass(frozen=True)
-class MaterialRefSchema(RowSchema):
+class MaterialRefSchema(RowSchemaBase):
     material_type: str
     material_subtype: str
     nullable: bool=True
     enforce_fk: bool=True
 
 @dataclass(frozen=True)
-class RefableSchema(TableSchema):
+class RefableSchemaBase(TableSchemaBase):
     @abstractmethod
     def pk_db_name(self) -> str:
         ...
@@ -141,12 +137,12 @@ class RefableSchema(TableSchema):
         ...
 
 @dataclass(frozen=True)
-class FKSchema(RowSchema):
+class FKSchema(RowSchemaBase):
     foreign_schema_thunk: Callable[[], RefableSchema] 
     nullable: bool=True
 
 @dataclass(frozen=True)
-class ObjSchema(RowSchema, ABC):
+class ObjSchema(RowSchemaBase, ABC):
     @property
     @abstractmethod
     def class_name(self) -> str:
@@ -207,7 +203,7 @@ class Field(FieldBase):
         return self._db_name or self.name
 
 @dataclass(frozen=True)
-class ArrayObjSchema(ObjSchema, RowSchema):
+class ArrayObjSchema(ObjSchema):
     _class_name: str
     _fields: list[Field]
 
@@ -257,7 +253,7 @@ class RPGObjSchema(ObjSchema):
         return self._fields
 
 @dataclass(frozen=True)
-class RPGSingletonObjSchema(ObjSchema, TableSchema):
+class RPGSingletonObjSchema(ObjSchema, TableSchemaBase):
     _class_name: str
     _table_name: str
     rpg_class_name: str
@@ -310,7 +306,7 @@ class ToneSchema(ObjSchema):
         ]
 
 @dataclass(frozen=True)
-class Variant(ABC):
+class VariantBase(ABC):
     @property
     @abstractmethod
     def discriminant_value(self) -> Any:
@@ -327,7 +323,7 @@ class Variant(ABC):
         ...
 
 @dataclass(frozen=True)
-class SimpleVariant(Variant):
+class SimpleVariant(VariantBase):
     _discriminant_value: Any
     _name: str
     _fields: list[Field]
@@ -345,7 +341,7 @@ class SimpleVariant(Variant):
         return self._fields
 
 @dataclass(frozen=True)
-class ComplexVariant(Variant):
+class ComplexVariant(VariantBase):
     _discriminant_value: Any
     _name: str
     _fields: list[Field]
@@ -374,6 +370,7 @@ class ComplexVariant(Variant):
             f"no field named '{self.subdiscriminant_name}'"
         )
 
+Variant = SimpleVariant | ComplexVariant
 
 @dataclass(frozen=True)
 class RPGVariantObjSchema(ObjSchema):
@@ -425,7 +422,7 @@ class MatchIndexToField(IndexBehavior):
 #     item_name: str=''
 
 @dataclass(frozen=True)
-class ListSchema(RefableSchema):
+class ListSchema(RefableSchemaBase):
     """The schema for a Marshal array.
 
     Attributes:
@@ -497,7 +494,7 @@ class ListSchema(RefableSchema):
                 assert False
 
 @dataclass(frozen=True)
-class SetSchema(TableSchema):
+class SetSchema(TableSchemaBase):
     _table_name: str
     item_schema: RowSchema
     item_name: str=''
@@ -520,7 +517,7 @@ class MatchKeyToField(KeyBehavior):
     match_to: str
 
 @dataclass(frozen=True)
-class DictSchema(RefableSchema):
+class DictSchema(RefableSchemaBase):
     """The schema for a Marshal hash whose values are objects.
 
     Attributes:
@@ -574,6 +571,12 @@ class DictSchema(RefableSchema):
             case _:
                 assert False
 
+DataSchema = (
+    BoolSchema | IntBoolSchema | IntSchema | FloatSchema | StrSchema
+    | ZlibSchema | NDArraySchema | EnumSchema | MaterialRefSchema | FKSchema
+    | ObjSchema | ListSchema | SetSchema | DictSchema
+)
+
 @dataclass(frozen=True)
 class SingleFileSchema:
     """The schema for one of the .rxdata files in the game's Data directory.
@@ -600,7 +603,7 @@ class FileKey:
             object.__setattr__(self, 'db_name', self.app_name)
 
 @dataclass(frozen=True)
-class MultipleFilesSchema(RefableSchema):
+class MultipleFilesSchema(RefableSchemaBase):
     """The schema for a set of .rxdata files in the game's Data directory which
     all match a certain regex pattern.
 
@@ -639,6 +642,16 @@ class MultipleFilesSchema(RefableSchema):
         return key.schema
 
 FileSchema = SingleFileSchema | MultipleFilesSchema
+Schema = DataSchema | FileSchema
+
+RowSchema = (
+    BoolSchema | IntBoolSchema | IntSchema | FloatSchema | StrSchema
+    | ZlibSchema | NDArraySchema | EnumSchema | MaterialRefSchema | ObjSchema
+    | FKSchema
+)
+
+RefableSchema = ListSchema | DictSchema | MultipleFilesSchema
+TableSchema = RefableSchema | RPGSingletonObjSchema
 
 ###############################################################################
 
