@@ -590,7 +590,7 @@ class SingleFileSchema:
     """
 
     filename: str
-    schema: TableSchema
+    content_schema: TableSchema
 
 @dataclass(frozen=True)
 class FileKey:
@@ -625,7 +625,7 @@ class MultipleFilesSchema(RefableSchemaBase):
     pattern: re.Pattern
     _table_name: str
     keys: list[FileKey]
-    schema: ObjSchema
+    content_schema: ObjSchema
 
     @property
     def table_name(self) -> Template:

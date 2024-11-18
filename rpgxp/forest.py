@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 import json
 from typing import assert_never, Iterable, Self
-#from sortedcontainers import SortedList
 from rpgxp.util import Comparable, JsonDumpable, Just, Maybe
 
 @dataclass

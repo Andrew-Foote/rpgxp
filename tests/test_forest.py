@@ -1,5 +1,4 @@
 import json
-from sortedcontainers import SortedList
 from rpgxp.forest import from_rows, Just, Row, to_json, Tree
 
 def test_from_rows() -> None:

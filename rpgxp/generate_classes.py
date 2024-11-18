@@ -1,8 +1,60 @@
-from abc import ABC
 from dataclasses import dataclass, field
+import itertools as it
 from typing import assert_never, Iterable, Iterator, Self, Sequence
+
+import more_itertools as mit
+
 from rpgxp import settings
 from rpgxp.schema import Schema as s, rpgxp_schema
+
+@dataclass
+class AttrDecl:
+	name: str
+	type_: str
+
+	def __str__(self) -> str:
+		return f'{self.name}: {self.type_}'
+
+@dataclass
+class VarAssignment:
+	name: str
+	value: str
+
+	def __str__(self) -> str:
+		return f'{self.name} = {self.value}'
+
+ClassMember = AttrDecl | VarAssignment
+
+@dataclass
+class ClassDecl:
+	name: str
+	members: Sequence[ClassMember]=field(default_factory=lambda: [])
+	bases: Sequence[str]=field(default_factory=lambda: [])
+
+	def __str__(self) -> str:
+		bases_csv = ', '.join(self.bases)
+		bases_string = f'({bases_csv})' if self.bases else ''
+
+		return '\n'.join([
+			'@dataclass(frozen=True)',
+			f'class {self.name}{bases_string}:',
+			*(f'    {decl}' for decl in self.members),
+		])
+
+@dataclass
+class Module:
+	members: list[ClassDecl] = field(default_factory=lambda: [])
+
+	def __str__(self) -> str:
+		return '\n'.join([
+			'from abc import ABC',
+			'from dataclasses import dataclass',
+			'from typing import ClassVar, Optional',
+			'import numpy as np',
+			'from rpgxp.common import *',
+			'',
+			'\n\n'.join(map(str, self.members)),
+		])
 
 def obj_subschemas(schema: s.Schema) -> Iterator[s.ObjSchema]:
 	match schema:
@@ -22,15 +74,15 @@ def obj_subschemas(schema: s.Schema) -> Iterator[s.ObjSchema]:
 			if isinstance(schema, s.RPGVariantObjSchema):
 				for variant in schema.variants:
 					yield from variant_obj_subschemas(variant)
-		case s.ListSchema(_, item_schema) | s.SetSchema(_, item_schema):
-			yield from obj_subschemas(item_schema)
+		case s.ListSchema() | s.SetSchema():
+			yield from obj_subschemas(schema.item_schema)
 		case s.DictSchema():
 			yield from obj_subschemas(schema.key_schema)
 			yield from obj_subschemas(schema.value_schema)
-		case s.SingleFileSchema(_, content_schema):
-			yield from obj_subschemas(content_schema)
-		case s.MultipleFilesSchema(_, _, _, content_schema):
-			yield from obj_subschemas(content_schema)
+		case s.SingleFileSchema(content_schema):
+			yield from obj_subschemas(schema.content_schema)
+		case s.MultipleFilesSchema():
+			yield from obj_subschemas(schema.content_schema)
 		case _:
 			assert_never(schema)
 
@@ -68,10 +120,10 @@ def schema_to_type(schema: s.DataSchema) -> str:
 			return result
 		case s.ObjSchema():
 			return schema.class_name
-		case s.ListSchema(_, item_schema):
-			return f'list[{schema_to_type(item_schema)}]'
-		case s.SetSchema(_, item_schema):
-			return f'set[{schema_to_type(item_schema)}]'
+		case s.ListSchema():
+			return f'list[{schema_to_type(schema.item_schema)}]'
+		case s.SetSchema():
+			return f'set[{schema_to_type(schema.item_schema)}]'
 		case s.DictSchema():
 			key_type = schema_to_type(schema.key_schema)
 			value_type = schema_to_type(schema.value_schema)
@@ -86,62 +138,25 @@ def schema_to_type(schema: s.DataSchema) -> str:
 		case _:
 			assert_never(schema)
 
-@dataclass
-class ClassMember(ABC):
-	pass
+def class_decls_from_obj_schema(obj_schema: s.ObjSchema) -> Iterator[ClassDecl]:
+	if isinstance(obj_schema, s.RPGVariantObjSchema):
+		fields = [
+			s.Field(field.name, field.schema)
+			for field in obj_schema.fields
+		]
 
-@dataclass
-class AttrDecl(ClassMember):
-	name: str
-	type_: str
+		yield from class_decls_from_variant_schema(
+			obj_schema.class_name, fields,
+			obj_schema.discriminant_name, obj_schema.variants
+		)
+	else:
+		members = []
 
-	def __str__(self) -> str:
-		return f'{self.name}: {self.type_}'
+		for field in obj_schema.fields:
+			type_ = schema_to_type(field.schema)
+			members.append(AttrDecl(field.name, type_))
 
-@dataclass
-class VarAssignment(ClassMember):
-	name: str
-	value: str
-
-	def __str__(self) -> str:
-		return f'{self.name} = {self.value}'
-
-@dataclass
-class ClassDecl:
-	name: str
-	members: Sequence[ClassMember]=field(default_factory=lambda: [])
-	bases: Sequence[str]=field(default_factory=lambda: [])
-
-	def __str__(self) -> str:
-		bases_csv = ', '.join(self.bases)
-		bases_string = f'({bases_csv})' if self.bases else ''
-
-		return '\n'.join([
-			'@dataclass(frozen=True)',
-			f'class {self.name}{bases_string}:',
-			*(f'    {decl}' for decl in self.members),
-		])
-
-	@classmethod
-	def from_schema(cls, obj_schema: s.ObjSchema) -> Iterator[ClassDecl]:
-		if isinstance(obj_schema, s.RPGVariantObjSchema):
-			fields = [
-				s.Field(field.name, field.schema)
-				for field in obj_schema.fields
-			]
-
-			yield from class_decls_from_variant_schema(
-				obj_schema.class_name, fields,
-				obj_schema.discriminant_name, obj_schema.variants
-			)
-		else:
-			members = []
-
-			for field in obj_schema.fields:
-				type_ = schema_to_type(field.schema)
-				members.append(AttrDecl(field.name, type_))
-
-			yield ClassDecl(obj_schema.class_name, members)
+		yield ClassDecl(obj_schema.class_name, members)
 
 def class_decls_from_variant_schema(
 	class_name: str,
@@ -154,15 +169,6 @@ def class_decls_from_variant_schema(
 
 	if var_assignments is None:
 		var_assignments = []
-
-	for field in fields:
-		if field.name == discriminant_name:
-			discriminant = field
-			break
-	else:
-		raise ValueError(f"field '{discriminant_name}' doesn't exist")
-
-	discriminant_type = schema_to_type(discriminant.schema)
 
 	class_members = [*var_assignments]
 
@@ -208,43 +214,21 @@ def class_decls_from_variant_schema(
 			case _:
 				assert_never(variant)
 
-@dataclass
-class Module:
-	members: list[ClassDecl] = field(default_factory=lambda: [])
+def generate_module() -> Module:
+	obj_schemas = mit.unique_everseen(it.chain.from_iterable(
+		obj_subschemas(file_schema) for file_schema in rpgxp_schema.FILES
+	), key=lambda obj_schema: obj_schema.class_name)
 
-	def __str__(self) -> str:
-		return '\n\n'.join(map(str, self.members))
-
-def generate_module() -> str:
-	result = Module()
-	classes_declared = set()
-
-	for file_schema in rpgxp_schema.FILES:
-		for obj_schema in obj_subschemas(file_schema):
-			class_name = obj_schema.class_name
-
-			if class_name in classes_declared:
-				continue
-
-			classes_declared.add(class_name)
-			result.members.extend(ClassDecl.from_schema(obj_schema))
-
-	return '\n'.join([
-		'from abc import ABC',
-		'from dataclasses import dataclass',
-		'from typing import ClassVar, Optional',
-		'import numpy as np',
-		'from rpgxp.common import *',
-		'',
-		str(result),
-	])
+	return Module(list(it.chain.from_iterable(
+		class_decls_from_obj_schema(obj_schema) for obj_schema in obj_schemas
+	)))
 
 def run() -> None:
 	module = generate_module()
 	module_path = settings.package_root / 'generated/schema.py'
 
 	with module_path.open('w') as module_file:
-		module_file.write(module)
+		module_file.write(str(module))
 
 if __name__ == '__main__':
 	run()
