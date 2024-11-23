@@ -22,6 +22,15 @@ def update_golden(request: FixtureRequest) -> bool:
 def add_options(parser: Parser) -> None:
 	parser.addoption('--update-golden', action='store_true')
 
+def _diff_using_diff(
+	output_path: Path, new_output_path: Path, diff_path: Path
+) -> None:
+	
+	with diff_path.open('w') as diff_file:
+		subprocess.run([
+			'diff', str(output_path), str(new_output_path)
+		], stdout=diff_file)
+
 def _diff_using_imagemagick(
 	output_path: Path, new_output_path: Path, diff_path: Path
 ) -> None:
@@ -31,7 +40,8 @@ def _diff_using_imagemagick(
 	])
 
 _DIFFERS = {
-	'.png': _diff_using_imagemagick
+	'.py': _diff_using_diff,
+	'.png': _diff_using_imagemagick,
 }
 
 type _Decoratable = Callable[[Path], bytes]
@@ -58,13 +68,12 @@ def golden_test(output_suffix: str='', *, nullary: bool=False) -> _Decorator:
 				input_path = case_path / 'input'
 				output = decoratable(input_path)
 				output_path = case_path / f'output{output_suffix}'
+				new_output_path = case_path / f'new-output{output_suffix}'
+				diff_path = case_path / f'diff{output_suffix}'
 
 				if output_path.exists() and not update_golden:
 					with output_path.open('rb') as output_file:
 						output_content = output_file.read()
-
-					new_output_path = case_path / f'new-output{output_suffix}'
-					diff_path = case_path / f'diff{output_suffix}'
 
 					if output == output_content:
 						new_output_path.unlink(missing_ok=True)
@@ -84,6 +93,9 @@ def golden_test(output_suffix: str='', *, nullary: bool=False) -> _Decorator:
 				else:
 					with output_path.open('wb') as output_file:
 						output_file.write(output)
+
+					new_output_path.unlink(missing_ok=True)
+					diff_path.unlink(missing_ok=True)
 
 		return decorated
 

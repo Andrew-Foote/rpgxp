@@ -1,7 +1,15 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 import re
-from typing import Iterable, Protocol, Self
+from typing import Protocol, Self
+
+# Since dicts preserve insertion order, a dict with None as its values can be
+# used as a set that preserves insertion order.
+type OrderedSet[T] = dict[T, None]
+
+def ordered_set[T](items: Iterable[T]=()) -> OrderedSet[T]:
+	return {item: None for item in items}
 
 def expect1[T](iterable: Iterable[T]) -> T:
 	iterator = iter(iterable)

@@ -1,8 +1,38 @@
 from abc import ABC
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import ClassVar
 import numpy as np
-from rpgxp.common import *
+from rpgxp.common import AddOrRemove
+from rpgxp.common import AnimationPosition
+from rpgxp.common import AnimationTimingCondition
+from rpgxp.common import AnimationTimingFlashScope
+from rpgxp.common import AppointType
+from rpgxp.common import ArmorKind
+from rpgxp.common import AssignType
+from rpgxp.common import BoundType
+from rpgxp.common import ChoicesCancelType
+from rpgxp.common import ClassPosition
+from rpgxp.common import CommonEventTrigger
+from rpgxp.common import Comparison
+from rpgxp.common import ConstOrVar
+from rpgxp.common import DiffType
+from rpgxp.common import Direction
+from rpgxp.common import EnemyActionKind
+from rpgxp.common import EnemyBasicAction
+from rpgxp.common import EventPageTrigger
+from rpgxp.common import MoveFrequency
+from rpgxp.common import MoveSpeed
+from rpgxp.common import MoveType
+from rpgxp.common import Occasion
+from rpgxp.common import OtherOperandType
+from rpgxp.common import ParameterType
+from rpgxp.common import Scope
+from rpgxp.common import SelfSwitch
+from rpgxp.common import StateRestriction
+from rpgxp.common import SwitchState
+from rpgxp.common import TextPosition
+from rpgxp.common import TroopPageSpan
+from rpgxp.common import Weather
 
 @dataclass(frozen=True)
 class Actor:
@@ -18,11 +48,11 @@ class Actor:
     battler_name: str
     battler_hue: int
     parameters: np.ndarray
-    weapon_id: Optional[int]
-    armor1_id: Optional[int]
-    armor2_id: Optional[int]
-    armor3_id: Optional[int]
-    armor4_id: Optional[int]
+    weapon_id: int | None
+    armor1_id: int | None
+    armor2_id: int | None
+    armor3_id: int | None
+    armor4_id: int | None
     weapon_fix: bool
     armor1_fix: bool
     armor2_fix: bool
@@ -74,7 +104,7 @@ class Armor:
     icon_name: str
     description: str
     kind: ArmorKind
-    auto_state_id: Optional[int]
+    auto_state_id: int | None
     price: int
     pdef: int
     mdef: int
@@ -83,16 +113,16 @@ class Armor:
     dex_plus: int
     agi_plus: int
     int_plus: int
-    guard_element_set: set[Optional[int]]
-    guard_state_set: set[Optional[int]]
+    guard_element_set: set[int | None]
+    guard_state_set: set[int | None]
 
 @dataclass(frozen=True)
 class Class:
     id_: int
     name: str
     position: ClassPosition
-    weapon_set: set[Optional[int]]
-    armor_set: set[Optional[int]]
+    weapon_set: set[int | None]
+    armor_set: set[int | None]
     element_ranks: np.ndarray
     state_ranks: np.ndarray
     learnings: list[ClassLearning]
@@ -107,7 +137,7 @@ class CommonEvent:
     id_: int
     name: str
     trigger: CommonEventTrigger
-    switch_id: Optional[int]
+    switch_id: int | None
     list_: list[EventCommand]
 
 @dataclass(frozen=True)
@@ -133,7 +163,7 @@ class EventCommand_ShowChoices(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_InputNumber(EventCommand):
     code = 103
-    variable_id: Optional[int]
+    variable_id: int | None
     max_digits: int
 
 @dataclass(frozen=True)
@@ -145,7 +175,7 @@ class EventCommand_ChangeTextOptions(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_ButtonInputProcessing(EventCommand):
     code = 105
-    variable_id: Optional[int]
+    variable_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_Wait(EventCommand):
@@ -166,7 +196,7 @@ class EventCommand_ConditionalBranch(EventCommand, ABC):
 class EventCommand_ConditionalBranch_Switch(EventCommand_ConditionalBranch):
     code = 111
     subcode = 0
-    switch_id: Optional[int]
+    switch_id: int | None
     state: SwitchState
 
 @dataclass(frozen=True)
@@ -196,7 +226,7 @@ class EventCommand_ConditionalBranch_Timer(EventCommand_ConditionalBranch):
 class EventCommand_ConditionalBranch_Actor(EventCommand_ConditionalBranch, ABC):
     code = 111
     subcode = 4
-    actor_id: Optional[int]
+    actor_id: int | None
     infracode: ClassVar[int]
 
 @dataclass(frozen=True)
@@ -217,34 +247,34 @@ class EventCommand_ConditionalBranch_Actor_Skill(EventCommand_ConditionalBranch_
     code = 111
     subcode = 4
     infracode = 2
-    skill_id: Optional[int]
+    skill_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Actor_Weapon(EventCommand_ConditionalBranch_Actor):
     code = 111
     subcode = 4
     infracode = 3
-    weapon_id: Optional[int]
+    weapon_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Actor_Armor(EventCommand_ConditionalBranch_Actor):
     code = 111
     subcode = 4
     infracode = 4
-    armor_id: Optional[int]
+    armor_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Actor_State(EventCommand_ConditionalBranch_Actor):
     code = 111
     subcode = 4
     infracode = 5
-    state_id: Optional[int]
+    state_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Enemy(EventCommand_ConditionalBranch, ABC):
     code = 111
     subcode = 5
-    enemy_id: Optional[int]
+    enemy_id: int | None
     infracode: ClassVar[int]
 
 @dataclass(frozen=True)
@@ -258,7 +288,7 @@ class EventCommand_ConditionalBranch_Enemy_State(EventCommand_ConditionalBranch_
     code = 111
     subcode = 5
     infracode = 1
-    state_id: Optional[int]
+    state_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Character(EventCommand_ConditionalBranch):
@@ -278,19 +308,19 @@ class EventCommand_ConditionalBranch_Gold(EventCommand_ConditionalBranch):
 class EventCommand_ConditionalBranch_Item(EventCommand_ConditionalBranch):
     code = 111
     subcode = 8
-    item_id: Optional[int]
+    item_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Weapon(EventCommand_ConditionalBranch):
     code = 111
     subcode = 9
-    weapon_id: Optional[int]
+    weapon_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Armor(EventCommand_ConditionalBranch):
     code = 111
     subcode = 10
-    armor_id: Optional[int]
+    armor_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ConditionalBranch_Button(EventCommand_ConditionalBranch):
@@ -323,7 +353,7 @@ class EventCommand_EraseEvent(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_CallCommonEvent(EventCommand):
     code = 117
-    called_event_id: Optional[int]
+    called_event_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_Label(EventCommand):
@@ -360,7 +390,7 @@ class EventCommand_ControlVariables_Invariant(EventCommand_ControlVariables):
 class EventCommand_ControlVariables_Variable(EventCommand_ControlVariables):
     code = 122
     operand_type = 1
-    variable_id: Optional[int]
+    variable_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_ControlVariables_RandomNumber(EventCommand_ControlVariables):
@@ -414,7 +444,7 @@ class EventCommand_ChangeGold(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_ChangeItems(EventCommand):
     code = 126
-    item_id: Optional[int]
+    item_id: int | None
     operation: DiffType
     operand_type: ConstOrVar
     operand: int
@@ -422,7 +452,7 @@ class EventCommand_ChangeItems(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_ChangeWeapons(EventCommand):
     code = 127
-    weapon_id: Optional[int]
+    weapon_id: int | None
     operation: DiffType
     operand_type: ConstOrVar
     operand: int
@@ -430,7 +460,7 @@ class EventCommand_ChangeWeapons(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_ChangeArmor(EventCommand):
     code = 128
-    armor_id: Optional[int]
+    armor_id: int | None
     operation: DiffType
     operand_type: ConstOrVar
     operand: int
@@ -438,7 +468,7 @@ class EventCommand_ChangeArmor(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_ChangePartyMember(EventCommand):
     code = 129
-    actor_id: Optional[int]
+    actor_id: int | None
     add_or_remove: AddOrRemove
     initialize: bool
 
@@ -682,7 +712,7 @@ class EventCommand_StopSE(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_BattleProcessing(EventCommand):
     code = 301
-    opponent_troop_id: Optional[int]
+    opponent_troop_id: int | None
     can_escape: bool
     can_continue_when_loser: bool
 
@@ -695,13 +725,13 @@ class EventCommand_ShopProcessing(EventCommand):
 @dataclass(frozen=True)
 class EventCommand_NameInputProcessing(EventCommand):
     code = 303
-    actor_id: Optional[int]
+    actor_id: int | None
     maxlen: int
 
 @dataclass(frozen=True)
 class EventCommand_RecoverAll(EventCommand):
     code = 314
-    actor_id: Optional[int]
+    actor_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_EnemyAppearance(EventCommand):
@@ -712,7 +742,7 @@ class EventCommand_EnemyAppearance(EventCommand):
 class EventCommand_EnemyTransform(EventCommand):
     code = 336
     enemy_index: int
-    new_enemy_id: Optional[int]
+    new_enemy_id: int | None
 
 @dataclass(frozen=True)
 class EventCommand_AbortBattle(EventCommand):
@@ -938,12 +968,12 @@ class MoveCommand_TurnAwayFromPlayer(MoveCommand):
 @dataclass(frozen=True)
 class MoveCommand_SwitchOn(MoveCommand):
     code = 27
-    switch_id: Optional[int]
+    switch_id: int | None
 
 @dataclass(frozen=True)
 class MoveCommand_SwitchOff(MoveCommand):
     code = 28
-    switch_id: Optional[int]
+    switch_id: int | None
 
 @dataclass(frozen=True)
 class MoveCommand_ChangeSpeed(MoveCommand):
@@ -1039,28 +1069,28 @@ class Enemy:
     pdef: int
     mdef: int
     eva: int
-    animation1_id: Optional[int]
-    animation2_id: Optional[int]
+    animation1_id: int | None
+    animation2_id: int | None
     element_ranks: np.ndarray
     state_ranks: np.ndarray
     actions: list[EnemyAction]
     exp: int
     gold: int
-    item_id: Optional[int]
-    weapon_id: Optional[int]
-    armor_id: Optional[int]
+    item_id: int | None
+    weapon_id: int | None
+    armor_id: int | None
     treasure_prob: int
 
 @dataclass(frozen=True)
 class EnemyAction:
     kind: EnemyActionKind
     basic: EnemyBasicAction
-    skill_id: Optional[int]
+    skill_id: int | None
     condition_turn_a: int
     condition_turn_b: int
     condition_hp: int
     condition_level: int
-    condition_switch_id: Optional[int]
+    condition_switch_id: int | None
     rating: int
 
 @dataclass(frozen=True)
@@ -1071,10 +1101,10 @@ class Item:
     description: str
     scope: Scope
     occasion: Occasion
-    animation1_id: Optional[int]
-    animation2_id: Optional[int]
+    animation1_id: int | None
+    animation2_id: int | None
     menu_se: AudioFile
-    common_event_id: Optional[int]
+    common_event_id: int | None
     price: int
     consumable: bool
     parameter_type: ParameterType
@@ -1087,9 +1117,9 @@ class Item:
     pdef_f: int
     mdef_f: int
     variance: int
-    element_set: set[Optional[int]]
-    plus_state_set: set[Optional[int]]
-    minus_state_set: set[Optional[int]]
+    element_set: set[int | None]
+    plus_state_set: set[int | None]
+    minus_state_set: set[int | None]
 
 @dataclass(frozen=True)
 class Map:
@@ -1135,9 +1165,9 @@ class EventPageCondition:
     switch2_valid: bool
     variable_valid: bool
     self_switch_valid: bool
-    switch1_id: Optional[int]
-    switch2_id: Optional[int]
-    variable_id: Optional[int]
+    switch1_id: int | None
+    switch2_id: int | None
+    variable_id: int | None
     variable_value: int
     self_switch_ch: SelfSwitch
 
@@ -1154,7 +1184,7 @@ class EventPageGraphic:
 @dataclass(frozen=True)
 class MapInfo:
     name: str
-    parent_id: Optional[int]
+    parent_id: int | None
     order: int
     expanded: bool
     scroll_x: int
@@ -1174,10 +1204,10 @@ class Skill:
     description: str
     scope: Scope
     occasion: Occasion
-    animation1_id: Optional[int]
-    animation2_id: Optional[int]
+    animation1_id: int | None
+    animation2_id: int | None
     menu_se: AudioFile
-    common_event_id: Optional[int]
+    common_event_id: int | None
     sp_cost: int
     power: int
     atk_f: int
@@ -1190,15 +1220,15 @@ class Skill:
     pdef_f: int
     mdef_f: int
     variance: int
-    element_set: set[Optional[int]]
-    plus_state_set: set[Optional[int]]
-    minus_state_set: set[Optional[int]]
+    element_set: set[int | None]
+    plus_state_set: set[int | None]
+    minus_state_set: set[int | None]
 
 @dataclass(frozen=True)
 class State:
     id_: int
     name: str
-    animation_id: Optional[int]
+    animation_id: int | None
     restriction: StateRestriction
     nonresistance: bool
     zero_hp: bool
@@ -1221,9 +1251,9 @@ class State:
     hold_turn: int
     auto_release_prob: int
     shock_release_prob: int
-    guard_element_set: set[Optional[int]]
-    plus_state_set: set[Optional[int]]
-    minus_state_set: set[Optional[int]]
+    guard_element_set: set[int | None]
+    plus_state_set: set[int | None]
+    minus_state_set: set[int | None]
 
 @dataclass(frozen=True)
 class System:
@@ -1253,15 +1283,15 @@ class System:
     actor_collapse_se: AudioFile
     enemy_collapse_se: AudioFile
     words: SystemWords
-    start_map_id: Optional[int]
+    start_map_id: int | None
     start_x: int
     start_y: int
     test_battlers: list[SystemTestBattler]
-    test_troop_id: Optional[int]
+    test_troop_id: int | None
     battleback_name: str
     battler_name: str
     battler_hue: int
-    edit_map_id: Optional[int]
+    edit_map_id: int | None
     _: int
 
 @dataclass(frozen=True)
@@ -1291,11 +1321,11 @@ class SystemWords:
 class SystemTestBattler:
     actor_id: int
     level: int
-    weapon_id: Optional[int]
-    armor1_id: Optional[int]
-    armor2_id: Optional[int]
-    armor3_id: Optional[int]
-    armor4_id: Optional[int]
+    weapon_id: int | None
+    armor1_id: int | None
+    armor2_id: int | None
+    armor3_id: int | None
+    armor4_id: int | None
 
 @dataclass(frozen=True)
 class Tileset:
@@ -1348,9 +1378,9 @@ class TroopPageCondition:
     turn_b: int
     enemy_index: int
     enemy_hp: int
-    actor_id: Optional[int]
+    actor_id: int | None
     actor_hp: int
-    switch_id: Optional[int]
+    switch_id: int | None
 
 @dataclass(frozen=True)
 class Weapon:
@@ -1358,8 +1388,8 @@ class Weapon:
     name: str
     icon_name: str
     description: str
-    animation1_id: Optional[int]
-    animation2_id: Optional[int]
+    animation1_id: int | None
+    animation2_id: int | None
     price: int
     atk: int
     pdef: int
@@ -1368,6 +1398,6 @@ class Weapon:
     dex_plus: int
     agi_plus: int
     int_plus: int
-    element_set: set[Optional[int]]
-    plus_state_set: set[Optional[int]]
-    minus_state_set: set[Optional[int]]
+    element_set: set[int | None]
+    plus_state_set: set[int | None]
+    minus_state_set: set[int | None]

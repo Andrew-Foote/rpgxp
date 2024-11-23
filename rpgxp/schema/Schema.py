@@ -238,6 +238,9 @@ class RPGField(FieldBase):
     def db_name(self) -> str:
         return self._db_name or self.name
 
+    def as_field(self) -> Field:
+        return Field(self.name, self.schema, self.db_name)
+
 @dataclass(frozen=True)
 class RPGObjSchema(ObjSchema):
     _class_name: str

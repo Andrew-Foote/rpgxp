@@ -1,35 +1,83 @@
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from enum import Enum
+import functools as ft
 import itertools as it
-from typing import assert_never, Iterable, Iterator, Self, Sequence
+import operator
+from typing import assert_never, Self, Sequence
 
 import more_itertools as mit
 
 from rpgxp import settings
 from rpgxp.schema import Schema as s, rpgxp_schema
+from rpgxp.util import OrderedSet, ordered_set
 
-@dataclass
-class AttrDecl:
-	name: str
-	type_: str
+
+class ImportType(Enum):
+	BUILTIN = 0
+	THIRDPARTY = 1
+	LOCAL = 2
+
+@ft.total_ordering
+@dataclass(frozen=True)
+class Import:
+	content: str
+	type: ImportType
 
 	def __str__(self) -> str:
-		return f'{self.name}: {self.type_}'
+		return self.content
 
-@dataclass
-class VarAssignment:
+	def sort_key(self) -> tuple[int, str]:
+		return (self.type.value, self.content)
+
+	def __lt__(self: Self, other: Self) -> bool:
+		return self.sort_key() < other.sort_key()
+
+@dataclass(frozen=True)
+class TypeAnn:
+	type: str
+	required_imports: set[Import]=field(default_factory=set)
+
+class ClassMemberBase(ABC):
+	@property
+	@abstractmethod
+	def required_imports(self) -> set[Import]:
+		...
+
+@dataclass(frozen=True)
+class AttrDecl(ClassMemberBase):
+	name: str
+	type_ann: TypeAnn
+
+	def __str__(self) -> str:
+		return f'{self.name}: {self.type_ann.type}'
+	
+	@property
+	def required_imports(self) -> set[Import]:
+		return self.type_ann.required_imports
+
+@dataclass(frozen=True)
+class VarAssignment(ClassMemberBase):
 	name: str
 	value: str
+	value_required_imports: set[Import]=field(default_factory=set)
 
 	def __str__(self) -> str:
 		return f'{self.name} = {self.value}'
+	
+	@property
+	def required_imports(self) -> set[Import]:
+		return self.value_required_imports
 
 ClassMember = AttrDecl | VarAssignment
 
-@dataclass
+@dataclass(frozen=True)
 class ClassDecl:
 	name: str
-	members: Sequence[ClassMember]=field(default_factory=lambda: [])
-	bases: Sequence[str]=field(default_factory=lambda: [])
+	members: list[ClassMember]=field(default_factory=list)
+	bases: list[str]=field(default_factory=list)
+	bases_required_imports: set[Import]=field(default_factory=set)
 
 	def __str__(self) -> str:
 		bases_csv = ', '.join(self.bases)
@@ -40,21 +88,32 @@ class ClassDecl:
 			f'class {self.name}{bases_string}:',
 			*(f'    {decl}' for decl in self.members),
 		])
+	
+	@property
+	def required_imports(self) -> set[Import]:
+		return set().union(
+			{Import('from dataclasses import dataclass', ImportType.BUILTIN)},
+			self.bases_required_imports,
+			*(member.required_imports for member in self.members)
+		)
 
-@dataclass
+@dataclass(frozen=True)
 class Module:
-	members: list[ClassDecl] = field(default_factory=lambda: [])
+	class_decls: list[ClassDecl] = field(default_factory=list)
+	
+	@property
+	def required_imports(self) -> set[Import]:
+		return set().union(*(
+			class_decl.required_imports for class_decl in self.class_decls
+		))
 
 	def __str__(self) -> str:
 		return '\n'.join([
-			'from abc import ABC',
-			'from dataclasses import dataclass',
-			'from typing import ClassVar, Optional',
-			'import numpy as np',
-			'from rpgxp.common import *',
+			*(str(imp) for imp in sorted(self.required_imports)),
 			'',
-			'\n\n'.join(map(str, self.members)),
+			'\n\n'.join(map(str, self.class_decls))
 		])
+
 
 def obj_subschemas(schema: s.Schema) -> Iterator[s.ObjSchema]:
 	match schema:
@@ -97,66 +156,82 @@ def variant_obj_subschemas(variant: s.Variant) -> Iterator[s.ObjSchema]:
 		case _:
 			assert_never(variant)
 
-def schema_to_type(schema: s.DataSchema) -> str:
+def type_ann_from_schema(schema: s.DataSchema) -> TypeAnn:
 	match schema:
 		case s.BoolSchema() | s.IntBoolSchema():
-			return 'bool'
+			return TypeAnn('bool')
 		case s.IntSchema():
-			return 'int'
+			return TypeAnn('int')
 		case s.FloatSchema():
-			return 'float'
+			return TypeAnn('float')
 		case s.StrSchema() | s.ZlibSchema() | s.MaterialRefSchema():
-			return 'str'
+			return TypeAnn('str')
 		case s.NDArraySchema():
-			return 'np.ndarray'
+			return TypeAnn(
+				'np.ndarray',
+				{Import('import numpy as np', ImportType.THIRDPARTY)}
+			)
 		case s.EnumSchema(enum_class):
-			return enum_class.__name__
+			class_name = enum_class.__name__
+
+			return TypeAnn(class_name, {Import(
+				f'from rpgxp.common import {class_name}', ImportType.LOCAL
+			)})
 		case s.FKSchema(foreign_schema_thunk, nullable):
-			result = schema_to_type(foreign_schema_thunk().pk_schema())
+			result = type_ann_from_schema(foreign_schema_thunk().pk_schema())
 
 			if nullable:
-				result = f'Optional[{result}]'
+				result = TypeAnn(
+					f'{result.type} | None',
+					result.required_imports
+				)
 
 			return result
 		case s.ObjSchema():
-			return schema.class_name
+			return TypeAnn(schema.class_name)
 		case s.ListSchema():
-			return f'list[{schema_to_type(schema.item_schema)}]'
+			result = type_ann_from_schema(schema.item_schema)
+			return TypeAnn(f'list[{result.type}]', result.required_imports)
 		case s.SetSchema():
-			return f'set[{schema_to_type(schema.item_schema)}]'
+			result = type_ann_from_schema(schema.item_schema)
+			return TypeAnn(f'set[{result.type}]', result.required_imports)
 		case s.DictSchema():
-			key_type = schema_to_type(schema.key_schema)
-			value_type = schema_to_type(schema.value_schema)
-			return f'dict[{key_type}, {value_type}]'
+			key_ann = type_ann_from_schema(schema.key_schema)
+			value_ann = type_ann_from_schema(schema.value_schema)
+
+			return TypeAnn(
+				f'dict[{key_ann.type}, {value_ann.type}]',
+				key_ann.required_imports | value_ann.required_imports
+			)
 		case s.SingleFileSchema(_, content_schema):
-			return schema_to_type(content_schema)
+			return type_ann_from_schema(content_schema)
 		case s.MultipleFilesSchema(_, _, keys, content_schema):
-			key_type_args = ', '.join('str' for _ in keys)
-			key_type = f'tuple[{key_type_args}]'
-			value_type = schema_to_type(content_schema)
-			return f'dict[{key_type}, {value_type}]'
+			key_type = f'tuple{", ".join("str" for _ in keys)}'
+			value_ann = type_ann_from_schema(content_schema)
+			
+			return TypeAnn(
+				f'dict[{key_type}, {value_ann.type}]',
+				value_ann.required_imports
+			)
 		case _:
 			assert_never(schema)
 
 def class_decls_from_obj_schema(obj_schema: s.ObjSchema) -> Iterator[ClassDecl]:
 	if isinstance(obj_schema, s.RPGVariantObjSchema):
-		fields = [
-			s.Field(field.name, field.schema)
-			for field in obj_schema.fields
-		]
+		fields = [field.as_field() for field in obj_schema.fields]
 
 		yield from class_decls_from_variant_schema(
 			obj_schema.class_name, fields,
 			obj_schema.discriminant_name, obj_schema.variants
 		)
 	else:
-		members = []
-
-		for field in obj_schema.fields:
-			type_ = schema_to_type(field.schema)
-			members.append(AttrDecl(field.name, type_))
-
-		yield ClassDecl(obj_schema.class_name, members)
+		yield ClassDecl(
+			obj_schema.class_name,
+			[
+				AttrDecl(field.name, type_ann_from_schema(field.schema))
+				for field in obj_schema.fields
+			]
+		)
 
 def class_decls_from_variant_schema(
 	class_name: str,
@@ -173,19 +248,23 @@ def class_decls_from_variant_schema(
 	class_members = [*var_assignments]
 
 	for field in fields:
-		field_type = schema_to_type(field.schema)
+		field_name = field.name
+		field_ann = type_ann_from_schema(field.schema)
 
-		if field.name == discriminant_name:
-			field_type = f'ClassVar[{field_type}]'
+		if field_name == discriminant_name:
+			field_ann = TypeAnn(
+				f'ClassVar[{field_ann.type}]',
+				field_ann.required_imports | {Import(
+					'from typing import ClassVar', ImportType.BUILTIN
+				)}
+			)
 
-		class_members.append(AttrDecl(field.name, field_type))
+		class_members.append(AttrDecl(field_name, field_ann))
 
-	bases = ['ABC']
+	bases = ([] if parent_name is None else [parent_name]) + ['ABC']
+	bases_required_imports = {Import('from abc import ABC', ImportType.BUILTIN)}
 
-	if parent_name is not None:
-		bases.insert(0, parent_name)
-
-	yield ClassDecl(class_name, class_members, bases)
+	yield ClassDecl(class_name, class_members, bases, bases_required_imports)
 
 	for variant in variants:
 		subclass_name = f'{class_name}_{variant.name}'
@@ -200,8 +279,8 @@ def class_decls_from_variant_schema(
 				class_members = [*new_var_assignments]
 
 				for field in fields:
-					type_ = schema_to_type(field.schema)
-					class_members.append(AttrDecl(field.name, type_))
+					field_ann = type_ann_from_schema(field.schema)
+					class_members.append(AttrDecl(field.name, field_ann))
 
 				yield ClassDecl(subclass_name, class_members, [class_name])
 			case s.ComplexVariant(
