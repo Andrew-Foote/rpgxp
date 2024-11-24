@@ -654,7 +654,7 @@ RowSchema = (
 )
 
 RefableSchema = ListSchema | DictSchema | MultipleFilesSchema
-TableSchema = RefableSchema | RPGSingletonObjSchema
+TableSchema = RefableSchema | SetSchema | RPGSingletonObjSchema
 
 ###############################################################################
 

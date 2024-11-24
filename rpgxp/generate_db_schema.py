@@ -363,8 +363,8 @@ class DBSchema:
         return result
 
     def process_variant(
-        self, base_table: sql.TableSchema, parent_table: sql.TableSchema, variant: Schema.Variant,
-        discriminant: Schema.Field
+        self, base_table: sql.TableSchema, parent_table: sql.TableSchema,
+        variant: Schema.Variant,
     ) -> None:
 
         variant_db_name = camel_case_to_snake(variant.name)
@@ -381,15 +381,16 @@ class DBSchema:
 
         if isinstance(variant, Schema.ComplexVariant):
             for subvariant in variant.variants:
-                self.process_variant(
-                    base_table, table_schema, subvariant, variant.subdiscriminant
-                )
+                self.process_variant(base_table, table_schema, subvariant)
         
         self.add_table(table_schema)
 
 def generate_schema() -> DBSchema:
     result = DBSchema()
 
+    # we go through each file and call process_file_schema on it
+    # this mutates the DBSchema result
+    # how exactly?
     for file_schema in rpgxp_schema.FILES:
         result.process_file_schema(file_schema)
 

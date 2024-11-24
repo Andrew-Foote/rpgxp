@@ -1,14 +1,11 @@
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import Enum
 import functools as ft
 import itertools as it
-import operator
-from typing import assert_never, Self, Sequence
-
+from typing import assert_never, Self
 import more_itertools as mit
-
 from rpgxp import settings
 from rpgxp.schema import Schema as s, rpgxp_schema
 from rpgxp.util import OrderedSet, ordered_set
@@ -156,6 +153,7 @@ def variant_obj_subschemas(variant: s.Variant) -> Iterator[s.ObjSchema]:
 		case _:
 			assert_never(variant)
 
+
 def type_ann_from_schema(schema: s.DataSchema) -> TypeAnn:
 	match schema:
 		case s.BoolSchema() | s.IntBoolSchema():
@@ -292,6 +290,7 @@ def class_decls_from_variant_schema(
 				)
 			case _:
 				assert_never(variant)
+
 
 def generate_module() -> Module:
 	obj_schemas = mit.unique_everseen(it.chain.from_iterable(
