@@ -89,19 +89,19 @@ MOVE_COMMAND_SCHEMA = RPGVariantObjSchema('MoveCommand', 'RPG::MoveCommand', [
     SimpleVariant(45, 'Script', [Field('line', StrSchema())]),
 ])
 
-MOVE_ROUTE_SCHEMA = RPGObjSchema('MoveRoute', 'RPG::MoveRoute', [
-    *bool_fields('repeat skippable'),
-    RPGField(
-        'list_', ListSchema(
-            '${prefix}move_command', MOVE_COMMAND_SCHEMA
-        ),
-        rpg_name='list', _db_name='list'
-    )
-])
+def move_route_schema(prefix: str) -> RPGObjSchema:
+    return RPGObjSchema('MoveRoute', 'RPG::MoveRoute', [
+        *bool_fields('repeat skippable'),
+        RPGField(
+            'list_', ListSchema(
+                f'{prefix}_move_command', MOVE_COMMAND_SCHEMA
+            ),
+            rpg_name='list', _db_name='list'
+        )
+    ])
 
-EVENT_COMMAND_SCHEMA = RPGVariantObjSchema(
-    'EventCommand', 'RPG::EventCommand',
-    [
+def event_command_schema(prefix: str) -> RPGVariantObjSchema:
+    return RPGVariantObjSchema('EventCommand', 'RPG::EventCommand', [
         RPGField('code', IntSchema()),
         RPGField('indent', IntSchema(lb=0)),
     ], 'code', [
@@ -109,12 +109,7 @@ EVENT_COMMAND_SCHEMA = RPGVariantObjSchema(
         SimpleVariant(101, 'ShowText', [Field('text', StrSchema())]),
         SimpleVariant(102, 'ShowChoices', [
             Field('choices', ListSchema(
-                # nah, instead of doing this templating,
-                # we should make EVENT_COMMAND_SCHEMA a function
-                # that takes a prefix as argument
-                # ... or we can just not allow fks to point to 
-                # ones where the templat ehas params
-                '${prefix}choice', StrSchema(),
+                f'{prefix}_choice', StrSchema(),
                 item_name='choice'
             )),
             Field('cancel_type', EnumSchema(ChoicesCancelType)),
@@ -358,7 +353,7 @@ EVENT_COMMAND_SCHEMA = RPGVariantObjSchema(
         SimpleVariant(209, 'SetMoveRoute', [
             # can be -1 for player
             Field('event_reference', IntSchema()),
-            Field('move_route', MOVE_ROUTE_SCHEMA),
+            Field('move_route', move_route_schema(f'{prefix}_set_move_route')),
         ]),
         SimpleVariant(210, 'WaitForMoveCompletion', []),
         SimpleVariant(221, 'PrepareForTransition', []),
@@ -577,7 +572,7 @@ COMMON_EVENT_SCHEMA = RPGObjSchema('CommonEvent', 'RPG::CommonEvent', [
     enum_field('trigger', CommonEventTrigger),
     RPGField('switch_id', SWITCH_SCHEMA),
     RPGField('list_', ListSchema(
-        'common_event_command', EVENT_COMMAND_SCHEMA
+        'common_event_command', event_command_schema('common_event_command')
     ), rpg_name='list', _db_name='list'),
 ])
 
@@ -677,11 +672,11 @@ EVENT_PAGE_SCHEMA = RPGObjSchema('EventPage', 'RPG::Event::Page', [
     enum_field('move_type', MoveType),
     enum_field('move_frequency', MoveFrequency),
     enum_field('move_speed', MoveSpeed),
-    RPGField('move_route', MOVE_ROUTE_SCHEMA),
+    RPGField('move_route', move_route_schema('event_page')),
     *bool_fields('walk_anime step_anime direction_fix through always_on_top'),
     enum_field('trigger', EventPageTrigger),
     RPGField('list_', ListSchema(
-        'event_page_command', EVENT_COMMAND_SCHEMA
+        'event_page_command', event_command_schema('event_page_command')
     ), rpg_name='list', _db_name='list'),
 ])
 
@@ -908,7 +903,7 @@ TROOP_PAGE_SCHEMA = RPGObjSchema('TroopPage', 'RPG::Troop::Page', [
     RPGField('condition', TROOP_PAGE_CONDITION_SCHEMA),
     enum_field('span', TroopPageSpan),
     RPGField('list_', ListSchema(
-        'troop_page_command', EVENT_COMMAND_SCHEMA
+        'troop_page_command', event_command_schema('troop_page_command')
     ), rpg_name='list', _db_name='list'),
 ])
 

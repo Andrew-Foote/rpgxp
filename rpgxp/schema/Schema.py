@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from enum import Enum
 import functools as ft
 import re
-from string import Template
 from typing import Any, Callable, Iterator, Literal, Sequence
 from rpgxp.common import *
 
@@ -22,7 +21,7 @@ class TableSchemaBase(ABC):
 
     @property
     @abstractmethod
-    def table_name(self) -> Template:
+    def table_name(self) -> str:
         """The name of the database table corresponding to the object."""
 
 @dataclass(frozen=True)
@@ -118,6 +117,10 @@ class NDArraySchema(RowSchemaBase):
 @dataclass(frozen=True)
 class EnumSchema(RowSchemaBase):
     enum_class: type[Enum]
+
+    @property
+    def py_type(self) -> type:
+        return str if issubclass(self.enum_class, StrEnum) else int
 
 @dataclass(frozen=True)
 class MaterialRefSchema(RowSchemaBase):
@@ -267,8 +270,8 @@ class RPGSingletonObjSchema(ObjSchema, TableSchemaBase):
         return self._class_name
 
     @property
-    def table_name(self) -> Template:
-        return Template(self._table_name)
+    def table_name(self) -> str:
+        return self._table_name
 
     @property
     def fields(self) -> list[RPGField]:
@@ -468,9 +471,9 @@ class ListSchema(RefableSchemaBase):
     index: IndexBehavior=AddIndexColumn('index')
 
     @property
-    def table_name(self) -> Template:
-        return Template(self._table_name)
-
+    def table_name(self) -> str:
+        return self._table_name
+    
     def __post_init__(self) -> None:
         if isinstance(self.index, MatchIndexToField):
             assert isinstance(self.item_schema, ObjSchema)
@@ -496,6 +499,8 @@ class ListSchema(RefableSchemaBase):
             case _:
                 assert False
 
+# It should be Refable really but can't be bothered figuring out how to handle
+# that yet
 @dataclass(frozen=True)
 class SetSchema(TableSchemaBase):
     _table_name: str
@@ -503,8 +508,8 @@ class SetSchema(TableSchemaBase):
     item_name: str=''
 
     @property
-    def table_name(self) -> Template:
-        return Template(self._table_name)
+    def table_name(self) -> str:
+        return self._table_name
 
 @dataclass(frozen=True)
 class KeyBehavior(ABC):
@@ -539,8 +544,8 @@ class DictSchema(RefableSchemaBase):
     value_name: str=''
 
     @property
-    def table_name(self) -> Template:
-        return Template(self._table_name)
+    def table_name(self) -> str:
+        return self._table_name
 
     @property
     def key_schema(self) -> DataSchema:
@@ -631,8 +636,8 @@ class MultipleFilesSchema(RefableSchemaBase):
     content_schema: ObjSchema
 
     @property
-    def table_name(self) -> Template:
-        return Template(self._table_name)
+    def table_name(self) -> str:
+        return self._table_name
 
     def pk_db_name(self) -> str:
         assert len(self.keys) == 1

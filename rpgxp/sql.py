@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
+import types
 from typing import Any, assert_never, Iterator, Self
 import more_itertools as mit
 import apsw
@@ -12,8 +13,10 @@ class SQLType(Enum):
 	TEXT = 'TEXT'
 	BLOB = 'BLOB'
 
-def python_type_to_sql(t: type) -> SQLType:
-	if issubclass(t, type(None)):
+SQLConvertibleType = type[apsw.SQLiteValue] 
+
+def py_type_to_sql(t: SQLConvertibleType) -> SQLType:
+	if issubclass(t, types.NoneType):
 		return SQLType.NULL
 	elif issubclass(t, int):
 		return SQLType.INTEGER
@@ -24,7 +27,7 @@ def python_type_to_sql(t: type) -> SQLType:
 	elif issubclass(t, str):
 		return SQLType.TEXT
 	else:
-		raise ValueError(f'cannot convert Python type {t} to SQL')
+		assert_never(t)
 
 def format_value(value: apsw.SQLiteValue) -> str:
 	match value:
@@ -50,7 +53,6 @@ class ColumnSchema:
 	nullable: bool=False
 	default: str=''
 	collate: str=''
-	pk: bool=False
 	generated_as: str=''
 
 	def __str__(self) -> str:		
@@ -139,13 +141,13 @@ class Constraint:
 			case _:
 				assert_never(data)
 
+CreateTableSubstatement = ColumnSchema | Constraint
+
 @dataclass
 class TableSchema:
 	name: str
 	
-	members: list[
-		ColumnSchema | Constraint
-	] = field(default_factory=lambda: [])
+	members: list[CreateTableSubstatement] = field(default_factory=list)
 	
 	singleton: bool=False
 
@@ -207,44 +209,43 @@ class TableSchema:
 				yield member
 
 	def pk(self) -> list[ColumnSchema]:
-		result = [
-			m for m in self.members
-			if isinstance(m, ColumnSchema) and m.pk
-		]
-
-		if not result:
-			print(self.members)
+		for member in self.members:
+			if isinstance(member, PKConstraint):
+				return member.columns
+		else:
 			raise ValueError(f'table {self.name} has no PK')
 
-		return result
-
 	def make_all_pks(self) -> None:
-		for member in self.members:
-			if isinstance(member, ColumnSchema):
-				member.pk = True
+		current_pk_cols: set[str]
 
-	def make_all_nullable(self) -> None:
-		for member in self.members:
-			if isinstance(member, ColumnSchema):
-				member.nullable = True
+		for i, member in enumerate(self.members):
+			if isinstance(member, PKConstraint):
+				pk_index = i
+				current_pk_cols = set(member.columns)
+				break
+		else:
+			pk_index = len(self.members)
+			current_pk_cols = set()
+
+		new_pk_cols: list[str] = []
+
+		for column in self.columns():
+			if column.name not in current_pk_cols:
+				new_pk_cols.append(column.name)
+
+		new_pk = Constraint(new_pk_cols, PKConstraint())
+		self.members[pk_index] = new_pk
 
 	def set_pk(self, pk_col_names: set[str]) -> None:
-		found_names = set()
+		for i, member in enumerate(self.members):
+			if isinstance(member, PKConstraint):
+				pk_index = i
+				break
+		else:
+			pk_index = len(self.members)
 
-		for member in self.members:
-			if isinstance(member, ColumnSchema):
-				if member.name in pk_col_names:
-					member.pk = True
-					found_names.add(member.name)
-				else:
-					member.pk = False
-
-		if found_names != pk_col_names:
-			raise ValueError(
-				"can't set primary key to include "
-				f"{', '.join(pk_col_names - found_names)} because these "
-				"columns don't exist"
-			)
+		new_pk = Constraint(list(pk_col_names), PKConstraint())
+		self.members[pk_index] = new_pk
 
 	def __add__(self, other: Self) -> Self:
 		if other.name != self.name:
