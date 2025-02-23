@@ -1,11 +1,32 @@
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from dataclasses import replace
 from enum import Enum
+from typing import assert_never
 from rpgxp.schema import Schema as s
 from rpgxp import db, settings, sql
 from rpgxp.sql import SQLType
 from rpgxp.util import camel_case_to_snake
 from rpgxp.schema import rpgxp_schema
+
+GenericStatement = sql.CreateTableSubstatement | sql.Statement
+
+def organize_statements(
+    statements: Iterable[GenericStatement]
+) -> tuple[list[sql.CreateTableSubstatement], list[sql.Statement]]:
+    
+    inner: list[sql.CreateTableSubstatement] = []
+    outer: list[sql.Statement] = []
+
+    for statement in statements:
+        match statement:
+            case sql.CreateTableSubstatement():
+                inner.append(statement)
+            case sql.Statement():
+                outer.append(statement)
+            case _:
+                assert_never(statement)
+    
+    return inner, outer
 
 def statements_from_enum(cls: type[Enum]) -> Generator[sql.Statement]:
     name = camel_case_to_snake(cls.__name__)
@@ -22,7 +43,8 @@ def statements_from_enum(cls: type[Enum]) -> Generator[sql.Statement]:
 
 def statements_from_schema(
     schema: s.Schema, colname: str, table: str
-) -> Generator[sql.CreateTableSubstatement | sql.Statement]:
+) -> Generator[GenericStatement]:
+    
     fcolname = sql.format_identifier(colname)
 
     match schema:
@@ -129,6 +151,33 @@ def statements_from_schema(
                     # and then we'd have a bunch of tables with names like
                     # 'actor_event_command_show_text'   actor_fuck_command_show_text
                     # with actor_id as the pk
+        case s.ListSchema():
+            
+        case s.SingleFileSchema():
+            assert colname == ''
+            yield from statements_from_schema(schema.content_schema)
+        case s.MultipleFilesSchema(_, table_name, keys, content_schema):
+            assert colname == ''
+
+            key_statements = [
+                statements_from_schema(key.schema, key.db_name)
+                for key in keys
+            ]
+
+            pk = [
+                col.name for col in key_statements
+                if isinstance(col, sql.ColumnSchema)
+            ]
+
+            statements = (
+                key_statements
+                + ([sql.PKConstraint(pk)] if pk else [])
+                + list(statements_from_schema(content_schema, ''))
+            ) 
+
+            inner, outer = organize_statements(statements)
+            yield sql.TableSchema(table_name, inner)
+            yield from outer
 
 def statements_from_variant(
     variant: s.Variant, colname: str, base_table: str, parent_table: str
@@ -143,14 +192,6 @@ def statements_from_variant(
 
     for field in variant.fields:
         columns.extend()
-
-def statements_from_file_schema(
-    schema: s.FileSchema
-) -> Generator[sql.Statement]:
-
-    match schema:
-        case s.SingleFileSchema:
-            
 
 def generate_schema() -> sql.Script:
     statements: list[sql.Statement] = []
